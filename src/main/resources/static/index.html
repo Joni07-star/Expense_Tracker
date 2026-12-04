@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Expense Tracker</title>
+    <style>
+        :root{--bg:#F1F4F9;--surface:#FFFFFF;--ink:#101828;--muted:#5B667A;--line:#D8DFEA;--accent:#1D4ED8;--accent-ink:#FFFFFF;--danger:#B42318;color-scheme:light}
+        @media (prefers-color-scheme:dark){:root{--bg:#0D1220;--surface:#151C2E;--ink:#E8ECF5;--muted:#93A0B8;--line:#273049;--accent:#7C9BFF;--accent-ink:#0D1220;--danger:#FF8A80;color-scheme:dark}}
+        *{box-sizing:border-box}
+        body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+        main{max-width:980px;margin:0 auto;padding:28px 16px 48px}
+        h1{font-size:1.6rem;margin:0 0 4px}
+        .total{font-size:2.6rem;font-weight:600;line-height:1.1;margin:0}
+        .sub{color:var(--muted);margin:2px 0 24px}
+        .grid{display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start}
+        @media (max-width:760px){.grid{grid-template-columns:1fr}}
+        section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:20px}
+        h2{font-size:1rem;margin:0 0 12px}
+        label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 4px}
+        input,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px}
+        input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+        .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+        button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid transparent}
+        .add{width:100%;margin-top:16px;padding:10px;background:var(--accent);color:var(--accent-ink);font-weight:600}
+        .err{color:var(--danger);font-size:.9rem;min-height:1.3em;margin:8px 0 0}
+        .cat{margin:0 0 12px}
+        .cat-top{display:flex;justify-content:space-between;gap:8px;font-size:.95rem}
+        .track{height:8px;background:var(--bg);border-radius:4px;margin-top:4px;overflow:hidden}
+        .fill{height:100%;background:var(--accent);border-radius:4px}
+        .list{overflow-x:auto}
+        table{width:100%;border-collapse:collapse;min-width:460px}
+        th{font-weight:500;color:var(--muted);text-align:left;font-size:.85rem;padding:6px 8px;border-bottom:1px solid var(--line)}
+        td{padding:10px 8px;border-bottom:1px solid var(--line)}
+        td.n,th.n{text-align:right}
+        .del{background:none;color:var(--danger);padding:4px 8px;border-color:var(--line)}
+        .empty{color:var(--muted);margin:0}
+    </style>
+</head>
+<body>
+<main>
+    <h1>Expense Tracker</h1>
+    <p class="total" id="total">₹0.00</p>
+    <p class="sub" id="count">Loading…</p>
+    <div class="grid">
+        <div>
+            <section>
+                <h2>Add expense</h2>
+                <form id="f" novalidate>
+                    <label for="title">Title</label>
+                    <input id="title" autocomplete="off" placeholder="Lunch with team">
+                    <div class="row">
+                        <div><label for="amt">Amount</label><input id="amt" inputmode="decimal" placeholder="0.00"></div>
+                        <div><label for="date">Date</label><input id="date" type="date"></div>
+                    </div>
+                    <label for="cat">Category</label>
+                    <select id="cat"></select>
+                    <label for="note">Note (optional)</label>
+                    <input id="note" autocomplete="off">
+                    <button class="add" type="submit">Add expense</button>
+                    <p class="err" id="err" role="alert"></p>
+                </form>
+            </section>
+            <section>
+                <h2>Summary by category</h2>
+                <div id="sum"></div>
+            </section>
+        </div>
+        <section class="list">
+            <h2>All expenses</h2>
+            <div id="list"></div>
+        </section>
+    </div>
+</main>
+<script>
+    var $=function(id){return document.getElementById(id)};
+    function money(n){return "₹"+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
+    function esc(s){var d=document.createElement("div");d.textContent=s==null?"":s;return d.innerHTML}
+    $("date").value=new Date().toISOString().slice(0,10);
+
+    async function api(path,opts){
+        var r=await fetch("/api"+path,opts);
+        if(!r.ok){var t="";try{t=(await r.json()).message||""}catch(e){} throw new Error(t||("Request failed ("+r.status+")"))}
+        return r.status===204?null:r.json();
+    }
+
+    async function loadCategories(){
+        var cats=await api("/categories");
+        $("cat").innerHTML=cats.map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>'}).join("");
+    }
+
+    async function refresh(){
+        try{
+            var res=await Promise.all([api("/expenses"),api("/summary")]);
+            var items=res[0], sum=res[1];
+            var total=items.reduce(function(a,x){return a+x.amount},0);
+            $("total").textContent=money(total);
+            $("count").textContent=items.length?items.length+(items.length===1?" expense":" expenses")+" recorded":"No expenses yet";
+            $("list").innerHTML=items.length?'<table><thead><tr><th>Date</th><th>Title</th><th>Category</th><th class="n">Amount</th><th></th></tr></thead><tbody>'+
+                items.map(function(x){return '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.title)+(x.note?'<br><small>'+esc(x.note)+'</small>':'')+'</td><td>'+esc(x.categoryName)+'</td><td class="n">'+money(x.amount)+'</td><td><button class="del" data-id="'+x.id+'" aria-label="Delete '+esc(x.title)+'">Delete</button></td></tr>'}).join("")+'</tbody></table>'
+                :'<p class="empty">No expenses yet. Add your first one on the left.</p>';
+            var keys=Object.keys(sum);
+            $("sum").innerHTML=keys.length?keys.map(function(k){var p=total?sum[k]/total*100:0;return '<div class="cat"><div class="cat-top"><span>'+esc(k)+'</span><span>'+money(sum[k])+' ('+Math.round(p)+'%)</span></div><div class="track"><div class="fill" style="width:'+p+'%"></div></div></div>'}).join(""):'<p class="empty">Add an expense to see where your money goes.</p>';
+        }catch(e){$("count").textContent="Could not reach the server. Is the app running?"}
+    }
+
+    $("f").addEventListener("submit",async function(e){
+        e.preventDefault();
+        var title=$("title").value.trim(), amt=parseFloat($("amt").value.replace(/,/g,"")), date=$("date").value;
+        if(!title){$("err").textContent="Enter a title.";return}
+        if(!isFinite(amt)||amt<=0){$("err").textContent="Enter an amount greater than zero, using numbers only.";return}
+        if(!date){$("err").textContent="Pick a date.";return}
+        if(!$("cat").value){$("err").textContent="Choose a category.";return}
+        $("err").textContent="";
+        try{
+            await api("/expenses",{method:"POST",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({title:title,amount:amt,categoryId:Number($("cat").value),date:date,note:$("note").value.trim()})});
+            $("title").value="";$("amt").value="";$("note").value="";$("title").focus();
+            refresh();
+        }catch(ex){$("err").textContent=ex.message}
+    });
+
+    $("list").addEventListener("click",async function(e){
+        var b=e.target.closest(".del"); if(!b) return;
+        try{await api("/expenses/"+b.getAttribute("data-id"),{method:"DELETE"});refresh()}
+        catch(ex){$("count").textContent=ex.message}
+    });
+
+    loadCategories().then(refresh).catch(function(){$("count").textContent="Could not reach the server. Is the app running?"});
+</script>
+</body>
+</html>
